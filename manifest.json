@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "웹 영상 도우미: 배속 · 전체화면 · 연속재생",
-  "version": "6.0.3",
-  "description": "확장 프로그램 아이콘으로 웹 전체화면 실행, 5초 뒤로·85초 스킵·이전/다음 화·1.00~2.00배속(0.05 간격), 자동 다음 화 및 자동재생",
+  "version": "6.4.9",
+  "description": "웹 영상 전체화면·배속·이전/다음 화, AniSkip 오프닝·엔딩 스킵, 개별 자동스킵, 사이트 요소 연결 및 최대 배속 설정",
   "permissions": [
     "storage",
-    "tabs"
+    "tabs",
+    "contextMenus"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -15,11 +16,18 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://www.google.com/search*", "https://www.google.co.kr/search*", "https://www.google.com/sorry*", "https://www.google.co.kr/sorry*", "https://onnada.com/anime/*", "https://www.onnada.com/anime/*", "https://myanimelist.net/*", "https://www.myanimelist.net/*"],
+      "js": ["search-reader.js"],
+      "run_at": "document_end"
+    },
+    {
       "matches": [
         "<all_urls>"
       ],
       "js": [
-        "content.js"
+        "shared.js",
+        "content.js",
+        "features.js"
       ],
       "run_at": "document_start",
       "all_frames": true,

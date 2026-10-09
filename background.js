@@ -1,15 +1,22 @@
 'use strict';
+importScripts('shared.js','api.js','background-extra.js');
 // v6: Extension icon toggles overlay. Autoplay and auto-next are always on while enabled.
 const KEY = 'wvfs_v5_preferences';
 const tabKey = id => `wvfs_v5_tab_${id}`;
-const DEFAULTS = {speed:1.5};
+const DEFAULTS = {speed:1.5,speedMax:2,autoOP:true,autoED:true};
 const frames = new Map();
 const navLocks = new Set();
 const recentMoves = new Map();
-function validSpeed(n){return typeof n==='number' && Number.isFinite(n) && n>=1 && n<=2 && Math.abs(n*20-Math.round(n*20))<.0001;}
+function validSpeed(n,max=2){return typeof n==='number' && Number.isFinite(n) && n>=1 && n<=max && Math.abs(n*20-Math.round(n*20))<.0001;}
 async function prefsFor(){
   const stored=(await chrome.storage.local.get(KEY))[KEY]||{};
-  return {...DEFAULTS,speed:validSpeed(stored.speed)?Math.round(stored.speed*20)/20:1.5};
+  // Enable both once for this requested upgrade, then preserve later OFF choices.
+  if(stored.autoDefaultsVersion!==2){
+    Object.assign(stored,{autoOP:true,autoED:true,autoDefaultsVersion:2});
+    await chrome.storage.local.set({[KEY]:stored});
+  }
+  const speedMax=validSpeed(stored.speedMax,16)?stored.speedMax:2;
+  return {...DEFAULTS,autoDefaultsVersion:2,speedMax,speed:validSpeed(stored.speed,speedMax)?Math.round(stored.speed*20)/20:Math.min(1.5,speedMax),autoOP:stored.autoOP!==false,autoED:stored.autoED!==false};
 }
 async function updatePrefs(patch){
   const next={...await prefsFor(),...patch};
@@ -37,8 +44,8 @@ async function toggle(tab){
   const old=await stateFor(tab.id), prefs=await prefsFor();
   const enabled=!(old?.enabled && old.origin===originOf(tab.url));
   
-  const state={enabled,origin:originOf(tab.url),...prefs};
-  await saveState(tab.id,{enabled,origin:state.origin});
+  const state={enabled,origin:originOf(tab.url),ohliFull:old?.origin===originOf(tab.url)?old.ohliFull!==false:true,...prefs};
+  await saveState(tab.id,{enabled,origin:state.origin,ohliFull:state.ohliFull});
   frames.delete(tab.id);navLocks.delete(tab.id);
   await tellFrames(tab.id,{type:'WVFS_SETTINGS',state});
   await chrome.action.setBadgeText({tabId:tab.id,text:enabled?'ON':''}).catch(()=>{});
@@ -78,6 +85,17 @@ function validAdjacentLink(current,proposed){
 }
 async function adjacentURL(tabId,href,direction){
   const u=new URL(href);
+  const custom=await dispatch(tabId,{type:'WVX_ADJACENT',direction},{frameId:0}).catch(()=>null);
+  if(custom?.handled){
+    if(custom.error)return {error:custom.error};
+    if(custom.clickOnly)return {url:href,native:true,custom:true};
+    try {
+      const next=new URL(custom.href,href);
+      if(next.origin!==u.origin||!/^https?:$/.test(next.protocol)||next.href===u.href||next.username||next.password)throw new Error();
+      return {url:next.href,native:false};
+    }catch{return {error:'연결한 회차 링크가 올바르지 않습니다.'};}
+  }
+  if(WVCore.isOhli(href))return {error:'사이트 회차 버튼을 찾지 못했습니다. 우클릭 메뉴에서 연결하세요.'};
   if(u.hostname==='kf.carsstore365.com' && /\/watch\/?$/.test(u.pathname)){
     const result=await dispatch(tabId,{type:'WVFS_NATIVE_LINK',direction},{frameId:0}).catch(()=>null);
     if(result?.siteReady && !result.href)
@@ -103,11 +121,12 @@ async function advance(tabId,href,direction=1){
   navLocks.add(tabId);recentMoves.set(tabId,{at:Date.now(),from:href,to:adjacent.url});frames.delete(tabId);
   try{
     if(adjacent.native){
-      const clicked=await dispatch(tabId,{type:'WVFS_NATIVE_NAVIGATE',direction,url:adjacent.url},{frameId:0}).catch(()=>null);
+      const clicked=await dispatch(tabId,{type:adjacent.custom?'WVX_NAVIGATE':'WVFS_NATIVE_NAVIGATE',direction,url:adjacent.url},{frameId:0}).catch(()=>null);
       if(clicked?.ok){
         setTimeout(()=>navLocks.delete(tabId),1700);
         return {ok:true,url:adjacent.url};
       }
+      if(adjacent.custom){navLocks.delete(tabId);recentMoves.delete(tabId);return {ok:false,error:clicked?.error||'연결한 회차 버튼을 실행하지 못했습니다.'};}
     }
     await chrome.tabs.update(tabId,{url:adjacent.url});
     return {ok:true,url:adjacent.url};
@@ -126,12 +145,18 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(typeof tabId!=='number')return;
   (async()=>{
     if(message?.type==='WVFS_READY')return {ok:true,state:await stateForReady(sender)};
+    if(message?.type?.startsWith('WVX_'))return WVExtra.handle(message,sender);
     const state=await stateFor(tabId);
     if(message?.type==='WVFS_TOGGLE'){
       if(sender.frameId!==0)return {ok:false};
       return toggle(sender.tab);
     }
     if(!permitted(sender,state))return {ok:false,error:'크롬 확장 프로그램 아이콘을 눌러 활성화해 주세요.'};
+    if(message?.type==='WVFS_OHLI_FULL'){
+      if(sender.frameId!==0||!WVCore.isOhli(sender.tab.url))return {ok:false};
+      state.ohliFull=!!message.value;await saveState(tabId,state);
+      await tellFrames(tabId,{type:'WVFS_OHLI_LAYOUT',value:state.ohliFull});return {ok:true};
+    }
     if(message?.type==='WVFS_REPORT'){
       if(!frames.has(tabId))frames.set(tabId,new Map());
       const r=message.report||{};
@@ -141,12 +166,13 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
         duration:Number.isFinite(r.duration)?r.duration:0,
         currentTime:Number(r.currentTime)||0,rate:Number(r.rate)||0,area:Number(r.area)||0
       });
-      return {ok:true};
+      return {ok:true,ani:await WVExtra.report(tabId,sender,r)};
     }
     if(message?.type==='WVFS_SET_SPEED'){
       if(sender.frameId!==0)return {ok:false};
       const speed=Number(message.value);
-      if(!validSpeed(speed))return {ok:false,error:'1.00~2.00 사이, 0.05 간격으로 지정하세요.'};
+      const currentPrefs=await prefsFor();
+      if(!validSpeed(speed,currentPrefs.speedMax))return {ok:false,error:`1.00~${currentPrefs.speedMax.toFixed(2)} 사이, 0.05 간격으로 지정하세요.`};
       const prefs=await updatePrefs({speed:Math.round(speed*20)/20});
       await tellFrames(tabId,{type:'WVFS_SETTINGS',state:{...state,...prefs}});
       return {ok:true,speed:prefs.speed};
@@ -169,7 +195,9 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       return {ok:true};
     }
     if(message?.type==='WVFS_ENDED'){
+      if(state.suspended)return {ok:false,error:'요소 선택 중입니다.'};
       const r=frames.get(tabId)?.get(sender.frameId);
+      if(pick(tabId)?.[0]!==sender.frameId)return {ok:false,error:'선택된 본편 영상이 아닙니다.'};
       if(!r||r.doc!==sender.documentId||r.duration<60||r.currentTime<r.duration-5)
         return {ok:false,error:'본편 종료가 확인되지 않았습니다.'};
       return advance(tabId,sender.tab.url,1);
@@ -179,7 +207,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   return true;
 });
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{
-  if(change.status==='loading'){frames.delete(id);navLocks.delete(id);}
+  if(change.status==='loading'||change.url){frames.delete(id);navLocks.delete(id);WVExtra.reset(id);tellFrames(id,{type:'WVX_CLEAR'});}
   if(change.url || change.status==='complete'){
     stateFor(id).then(s=>{
       if(s?.enabled&&tab.url&&originOf(tab.url)!==s.origin){
@@ -191,5 +219,6 @@ chrome.tabs.onUpdated.addListener((id,change,tab)=>{
 });
 chrome.tabs.onRemoved.addListener(id=>{
   frames.delete(id);navLocks.delete(id);recentMoves.delete(id);
+  WVExtra.reset(id);
   chrome.storage.session.remove(tabKey(id)).catch(()=>{});
 });

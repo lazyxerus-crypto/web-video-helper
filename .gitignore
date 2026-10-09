@@ -3,3 +3,5 @@ Thumbs.db
 *.zip
 *.crx
 node_modules/
+verification/
+tests/test.webm
