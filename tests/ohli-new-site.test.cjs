@@ -48,3 +48,21 @@ test('New Ohli last episode reports no next but moves prev and reads episode',as
     assert.equal(prev.ok,true);assert.match(decodeURIComponent(prev.url),/마유비 검첩 11화$/);
   }finally{p.close();}
 });
+
+test('Ohli toolbar protects its geometry and leaves transparent areas click-through',async()=>{
+  const h=harness({url:'https://a101.ohli24.com/e/sample'});
+  const p=h.page(epNavHTML('sample','',''));
+  try{
+    await sleep(30);await h.toggle();await sleep(40);
+    const bar=p.w.document.querySelector('#wvfs-v6-bar');
+    assert.equal(bar.style.pointerEvents,'none');
+    assert.equal(bar.style.width,'max-content');
+    assert.equal(bar.style.height,'auto');
+    for(const key of ['position','width','height','pointer-events'])
+      assert.equal(bar.style.getPropertyPriority(key),'important');
+    assert.equal(bar.style.position,'absolute');
+    bar.testShadow.getElementById('web-full').click();
+    assert.equal(bar.style.position,'fixed');
+    assert.equal(bar.style.pointerEvents,'none');
+  }finally{p.close();}
+});

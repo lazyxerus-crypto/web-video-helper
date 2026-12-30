@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "웹 영상 도우미: 배속 · 전체화면 · 연속재생",
-  "version": "6.4.9",
+  "version": "6.4.10",
   "description": "웹 영상 전체화면·배속·이전/다음 화, AniSkip 오프닝·엔딩 스킵, 개별 자동스킵, 사이트 요소 연결 및 최대 배속 설정",
   "permissions": [
     "storage",

@@ -484,20 +484,25 @@ function makeControls(){
     }
     if(!webFull&&target)restore();
     if(webFull&&layer&&el.isConnected&&!el.matches(':popover-open'))el.showPopover();
-    root.style.position=webFull?'absolute':'fixed';
+    root.style.setProperty('position',webFull?'absolute':'fixed','important');
   }
   const root=document.createElement('div');
   root.id='wvfs-v6-bar';
-  Object.assign(root.style,{
-    position:'absolute',top:'8px',right:'8px',zIndex:'2147483647',
-    pointerEvents:'auto',maxWidth:'calc(100% - 16px)',colorScheme:'dark'
-  });
+  // Player styles can stretch every child div over the iframe, even a shadow host.
+  root.style.cssText=`
+    inset:8px 8px auto auto!important;z-index:2147483647!important;
+    width:max-content!important;max-width:min(680px,95vw,100% - 16px)!important;
+    height:auto!important;min-width:0!important;min-height:0!important;
+    margin:0!important;padding:0!important;border:0!important;transform:none!important;
+    aspect-ratio:auto!important;pointer-events:none!important;color-scheme:dark;
+  `;
   const shadow=root.attachShadow({mode:'closed'});
   shadow.innerHTML=`<style>
     :host{all:initial;font-family:system-ui,-apple-system,sans-serif;color:white}
     .bar{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center;
       max-width:min(95vw,680px);padding:0;background:transparent;border:0;
       border-radius:0;box-shadow:none}
+    .bar button,.speed{pointer-events:auto}
     .bar button{box-sizing:border-box;cursor:pointer;border-radius:8px;color:#fff;
       background:#273348;border:0;height:36px;font:12px system-ui,sans-serif;
       padding:0 10px;white-space:nowrap}

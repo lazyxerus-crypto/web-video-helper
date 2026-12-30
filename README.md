@@ -1,4 +1,4 @@
-# 웹 영상 도우미 v6.4.9
+# 웹 영상 도우미 v6.4.10
 
 기존 web-video-helper 기반으로 오애니 회차 이동, AniSkip, 사이트 요소 연결, 최대 배속 설정을 추가한 로컬 확장입니다.
 원본: https://github.com/lazyxerus-crypto/web-video-helper
